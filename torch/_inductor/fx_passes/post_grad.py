@@ -759,6 +759,14 @@ def reorder_for_locality(graph: torch.fx.Graph):
         def check():
             return True
 
+
+    def is_random_op(node: torch.fx.Node) -> bool:
+        return (
+            node.op == "call_function"
+            and isinstance(node.target, torch._ops.OpOverload)
+            and node.target is torch.ops.aten.randint.low
+        )
+
     def visit(other_node):
         if (
             other_node.op == "call_function"
@@ -768,6 +776,11 @@ def reorder_for_locality(graph: torch.fx.Graph):
             == get_mutation_region_id(graph, other_node)
             and check()
         ):
+            # RNG ops are order-sensitive because they consume global RNG state.
+            # Do not reorder them during locality optimization.
+            if is_random_op(other_node):
+                return
+
             # move node's producers right before it
             node.prepend(other_node)
 
